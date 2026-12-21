@@ -1,0 +1,571 @@
+// ==UserScript==
+
+// @name         PalletizeFlowMode
+
+// @namespace    https://axzile.corp.amazon.com/-/carthamus/?q=bubrandm&tags=
+
+// @version      1.4
+
+// @description  Adds flow mode for palletizing spoos
+
+// @author       bubrandm
+
+// @match        https://pnp-iad.aka.amazon.com/pnp*
+
+// @exclude      https://pnp-iad.aka.amazon.com/pnp/closePalletView*
+
+// @grant        GM_addStyle
+
+// @grant        GM_setValue
+
+// @grant        GM_getValue
+
+// @sandbox      JavaScript
+
+// ==/UserScript==
+
+(function() {
+
+    'use strict';
+
+    // Wait for the page to fully load
+
+    window.addEventListener('load', function() {
+
+        const headerNavbar = document.querySelector("#headerNavbar");
+
+        if (!headerNavbar) {
+
+            console.error('Header Navbar not found.');
+
+            return;
+
+        }
+
+        GM_addStyle(".headerContainerColumn { padding-top:0px; }");
+
+        // Create slider element
+
+        const slider = document.createElement("input");
+
+        slider.setAttribute("type", "range");
+
+        slider.setAttribute("min", "0");
+
+        slider.setAttribute("max", "1");
+
+        slider.setAttribute("step", "1");
+
+        slider.setAttribute("value", GM_getValue('mode', 0)); // 0 for trickle, 1 for flow
+
+        slider.style.width = "50px";
+
+        slider.style.marginRight = "5px";
+
+        slider.addEventListener('change', function() {
+
+            GM_setValue('mode', this.value);
+
+            location.reload();
+
+        });
+
+        headerNavbar.insertBefore(slider, headerNavbar.firstChild);
+
+        const modeText = document.createElement("span");
+
+        modeText.style.marginRight = "2px";
+
+        modeText.style.marginLeft = "5px";
+
+        headerNavbar.insertBefore(modeText, headerNavbar.firstChild);
+
+        const mode = GM_getValue('mode', 0);
+
+        if (mode === "1") {
+
+            modeText.textContent = "Mode: Flow";
+
+            console.log("Flow mode activated.");
+
+            // Create button to open text area
+
+            const openTextAreaButton = document.createElement("button");
+
+            openTextAreaButton.textContent = "Multi palletize";
+
+            openTextAreaButton.style.marginLeft = "10px";
+
+            headerNavbar.appendChild(openTextAreaButton);
+
+            // Create modal container
+
+            const modalContainer = document.createElement("div");
+
+            modalContainer.style.position = "fixed";
+
+            modalContainer.style.top = "50%";
+
+            modalContainer.style.left = "50%";
+
+            modalContainer.style.transform = "translate(-50%, -50%)";
+
+            modalContainer.style.backgroundColor = "silver";
+
+            modalContainer.style.padding = "20px";
+
+            modalContainer.style.boxShadow = "0 4px 8px rgba(0, 0, 0, 0.1)";
+
+            modalContainer.style.borderRadius = "8px";
+
+            modalContainer.style.zIndex = "1000"; // Ensure it's on top of everything
+
+            modalContainer.style.display = "none";
+
+            modalContainer.style.width = "50%";
+
+            modalContainer.style.height = "75%";
+
+            modalContainer.style.display = "flex";
+
+            modalContainer.style.flexDirection = "column";
+
+            modalContainer.style.justifyContent = "center";
+
+            modalContainer.style.alignItems = "center";
+
+            // Create input for pallet label
+
+            const palletLabelInput = document.createElement("input");
+
+            palletLabelInput.setAttribute("type", "text");
+
+            palletLabelInput.setAttribute("placeholder", "Enter pallet label...");
+
+            palletLabelInput.style.marginBottom = "10px";
+
+            palletLabelInput.style.width = "80%";
+
+            palletLabelInput.style.height = "30px";
+
+            // Ignore Enter key for pallet label input
+
+            palletLabelInput.addEventListener('keydown', function(event) {
+
+                if (event.key === "Enter") {
+
+                    event.preventDefault();
+
+                    console.log("Enter key pressed in pallet label input, ignoring.");
+
+                }
+
+            });
+
+            // Create text area for ID list
+
+const textArea = document.createElement("textarea");
+
+textArea.style.width = "80%";
+
+textArea.style.height = "50%";
+
+textArea.style.marginBottom = "10px";
+
+textArea.placeholder = "Paste your list of IDs here...";
+
+// Optionally, ensure no maxlength is set (although this is unnecessary unless you previously set it)
+
+textArea.removeAttribute('maxlength');
+
+// Append the textarea to the desired container or form
+
+document.body.appendChild(textArea);
+
+            const startButton = document.createElement("button");
+
+            startButton.textContent = "Start";
+
+            startButton.style.marginRight = "10px";
+
+            const cancelButton = document.createElement("button");
+
+            cancelButton.textContent = "Cancel";
+
+            modalContainer.appendChild(palletLabelInput);
+
+            modalContainer.appendChild(textArea);
+
+            modalContainer.appendChild(startButton);
+
+            modalContainer.appendChild(cancelButton);
+
+            document.body.appendChild(modalContainer);
+
+            openTextAreaButton.addEventListener("click", () => {
+
+                console.log("Open ID List button clicked.");
+
+                modalContainer.style.display = "block";
+
+            });
+
+            cancelButton.addEventListener("click", () => {
+
+                console.log("Cancel button clicked.");
+
+                modalContainer.style.display = "none";
+
+            });
+
+            startButton.addEventListener("click", () => {
+
+                const palletLabel = palletLabelInput.value.trim();
+
+                const ids = textArea.value.trim().split("\n").map(id => id.trim()).filter(id => id);
+
+                if (palletLabel && ids.length > 0) {
+
+                    console.log("Start button clicked. Pallet Label:", palletLabel, "IDs:", ids);
+
+                    GM_setValue('palletLabel', palletLabel);
+
+                    GM_setValue('idList', ids);
+
+                    modalContainer.style.display = "none";
+
+                    processPallet(palletLabel, ids);
+
+                } else {
+
+                    alert("Please enter a pallet label and at least one ID.");
+
+                    console.warn("Pallet label or ID list is empty.");
+
+                }
+
+            });
+
+            async function processPallet(palletLabel, ids) {
+
+                console.log("Processing Pallet Label:", palletLabel);
+
+                const results = [];
+
+                for (const id of ids) {
+
+                    console.log(`Processing ID: ${id}`);
+
+                    await submitPalletId(id);
+
+                    console.log(`ID ${id} submitted. Waiting for 'Scan pallet' instruction...`);
+
+                    await waitForScanPallet();
+
+                    console.log("'Scan pallet' instruction detected.");
+
+                    await submitPalletId(palletLabel);
+
+                    console.log(`Pallet Label ${palletLabel} submitted.`);
+
+                    const responseText = await waitForResponseMessage();
+
+                    console.log(`Response received for ID ${id}: ${responseText}`);
+
+                    results.push({ id, response: responseText });
+
+                }
+
+                displayResults(results);
+
+            }
+
+            function submitPalletId(palletId) {
+
+                return new Promise((resolve) => {
+
+                    simulateBarcodeScan(palletId);
+
+                    console.log(`Simulated barcode scan for: ${palletId}`);
+
+                    resolve();
+
+                });
+
+            }
+
+            function simulateBarcodeScan(scannedData) {
+
+                const targetElement = document.getElementById('actionContainer');
+
+                if (!targetElement) {
+
+                    console.error("Element with id 'actionContainer' not found.");
+
+                    return;
+
+                }
+
+                for (const char of scannedData) {
+
+                    const event = new KeyboardEvent('keypress', {
+
+                        key: char,
+
+                        code: char.charCodeAt(0),
+
+                        which: char.charCodeAt(0),
+
+                        keyCode: char.charCodeAt(0),
+
+                        charCode: char.charCodeAt(0),
+
+                        bubbles: true
+
+                    });
+
+                    targetElement.dispatchEvent(event);
+
+                }
+
+                const enterEvent = new KeyboardEvent('keypress', {
+
+                    key: 'Enter',
+
+                    code: 'Enter',
+
+                    which: 13,
+
+                    keyCode: 13,
+
+                    charCode: 13,
+
+                    bubbles: true
+
+                });
+
+                targetElement.dispatchEvent(enterEvent);
+
+                console.log("Enter key simulated for barcode scan.");
+
+            }
+
+            async function waitForScanPallet(retries = 5, delay = 500) {
+
+                for (let attempt = 1; attempt <= retries; attempt++) {
+
+                    console.log(`Attempt ${attempt}: Checking for 'Scan pallet' instruction...`);
+
+                    const scanInstructionElement = document.querySelector('.scanInstruction');
+
+                    if (scanInstructionElement && scanInstructionElement.textContent === 'Scan pallet') {
+
+                        console.log("'Scan pallet' instruction found.");
+
+                        return;
+
+                    }
+
+                    console.warn(`'Scan pallet' instruction not found. Retrying in ${delay}ms...`);
+
+                    await new Promise((resolve) => setTimeout(resolve, delay));
+
+                }
+
+                console.error("Failed to detect 'Scan pallet' instruction after multiple attempts.");
+
+            }
+
+            async function waitForNextSpoo(retries = 5, delay = 500) {
+
+                for (let attempt = 1; attempt <= retries; attempt++) {
+
+                    console.log(`Attempt ${attempt}: Checking for 'Scan pallet' instruction...`);
+
+                    const scanInstructionElement = document.querySelector('.scanInstruction');
+
+                    if (scanInstructionElement && scanInstructionElement.textContent === 'Scan next tote/SP00') {
+
+                        console.log("'next spoo' instruction found.");
+
+                        return;
+
+                    }
+
+                    console.warn(`'Scan pallet' instruction not found. Retrying in ${delay}ms...`);
+
+                    await new Promise((resolve) => setTimeout(resolve, delay));
+
+                }
+
+                console.error("Failed to detect 'Scan pallet' instruction after multiple attempts.");
+
+            }
+
+            async function waitForResponseMessage() {
+
+    for (let attempt = 1; attempt <= 5; attempt++) {
+
+        console.log(`Attempt ${attempt}: Checking for response message...`);
+
+        const messageContainer = document.querySelector('.messageContainer h1');
+
+        const errorMessageContainer = document.querySelector('.modalBody h4');
+
+        if (messageContainer) {
+
+            console.log(1);
+
+            const responseText = messageContainer.textContent || 'No message found';
+
+            console.log(`Response message found: ${responseText}`);
+
+            return responseText;
+
+        }
+
+        if (errorMessageContainer) {
+
+            console.log(2);
+
+            // Get the full text of the error message
+
+            const fullErrorMessage = errorMessageContainer.textContent;
+
+            // Split the message to get everything after "ErrorMsg:"
+
+            const errorMsgSplit = fullErrorMessage.split('ErrorMsg:');
+
+            let trimmedErrorMessage = 'No message found';
+
+            if (errorMsgSplit.length > 1) {
+
+                trimmedErrorMessage = errorMsgSplit[1].trim(); // Remove leading/trailing whitespace
+
+            }
+
+            const responseText = trimmedErrorMessage || 'No message found';
+
+            console.log(`Error message found: ${responseText}`);
+
+            // Simulate pressing the "C" key
+
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', keyCode: 67, charCode: 67, which: 67, bubbles: true, cancelable: true }));
+
+            document.dispatchEvent(new KeyboardEvent('keypress', { key: 'c', code: 'KeyC', keyCode: 67, charCode: 67, which: 67, bubbles: true, cancelable: true }));
+
+            document.dispatchEvent(new KeyboardEvent('keyup', { key: 'c', code: 'KeyC', keyCode: 67, charCode: 67, which: 67, bubbles: true, cancelable: true }));
+
+            await await waitForNextSpoo();
+
+            // Return the error response to move on to the next ID
+
+            return responseText;
+
+        }
+
+        console.warn(`Response message not found. Retrying in 1000ms...`);
+
+        await new Promise((resolve) => setTimeout(resolve, 500));
+
+    }
+
+    console.error("Failed to detect response message after multiple attempts.");
+
+    return 'No message found';
+
+}
+
+            function displayResults(results) {
+
+    console.log("Displaying results:", results);
+
+    // Create the results div
+
+    const resultDiv = document.createElement("div");
+
+    resultDiv.style.position = "fixed";
+
+    resultDiv.style.top = "50%";
+
+    resultDiv.style.left = "50%";
+
+    resultDiv.style.transform = "translate(-50%, -50%)";
+
+    resultDiv.style.backgroundColor = "white";
+
+    resultDiv.style.padding = "20px";
+
+    resultDiv.style.border = "1px solid black";
+
+    resultDiv.style.zIndex = "1000";
+
+    resultDiv.style.maxHeight = "80%";
+
+    resultDiv.style.overflowY = "auto";
+
+    resultDiv.style.width = "50%"; // Set width to 50%
+
+    // Create the exit button
+
+    const exitButton = document.createElement("button");
+
+    exitButton.textContent = "Exit";
+
+    exitButton.style.position = "absolute";
+
+    exitButton.style.top = "10px";
+
+    exitButton.style.right = "10px";
+
+    exitButton.style.padding = "5px 10px";
+
+    exitButton.style.backgroundColor = "#f44336";
+
+    exitButton.style.color = "white";
+
+    exitButton.style.border = "none";
+
+    exitButton.style.borderRadius = "4px";
+
+    exitButton.style.cursor = "pointer";
+
+    // Add event listener to remove the results div on click
+
+    exitButton.addEventListener("click", () => {
+
+        document.body.removeChild(resultDiv);
+
+    });
+
+    resultDiv.appendChild(exitButton); // Add exit button to the results div
+
+    // Populate the results
+
+    results.forEach(result => {
+
+        const p = document.createElement("p");
+
+        p.textContent = `ID: ${result.id}, Response: ${result.response}`;
+
+        resultDiv.appendChild(p);
+
+    });
+
+    // Append the results div to the body
+
+    document.body.appendChild(resultDiv);
+
+}
+
+        } else {
+
+            modeText.textContent = "Mode: Trickle";
+
+            console.log("Trickle mode selected. No actions taken.");
+
+        }
+
+    });
+
+})();
